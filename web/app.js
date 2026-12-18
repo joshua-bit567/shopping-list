@@ -48,7 +48,12 @@
     // Words that move an item to a different aisle whatever it is ("tinned tomatoes", "frozen peas")
     const moved = /\b(frozen)\b/.test(key) ? 'Frozen'
       : /\b(tinned|canned|tin of|can of|dried|jar of)\b/.test(key) ? 'Ingredients & Spices' : null;
-    if (moved) hit = { w: '', emoji: moved === 'Frozen' ? (hit ? hit.emoji : '🧊') : '🥫', category: moved };
+    if (moved) {
+      const emoji = moved === 'Frozen' ? (hit ? hit.emoji : '🧊')
+        : /\b(tinned|canned|tin of|can of)\b/.test(key) ? '🥫'
+        : (hit && (hit.category === 'Ingredients & Spices' || (hit.category === 'Fruits & Vegetables' && hit.emoji !== '🌿'))) ? hit.emoji : '🫙';
+      hit = { w: '', emoji, category: moved };
+    }
     catalogCache.set(key, hit);
     return hit;
   }
