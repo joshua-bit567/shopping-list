@@ -96,6 +96,10 @@ label input, label select { margin-top: 4px; }
 /* history */
 .history-filters { display: flex; gap: 8px; }
 .history-row { display: flex; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.history-row { align-items: center; }
+.history-text { flex: 1; }
+.undo { color: var(--green); font-weight: 600; font-size: 15px; padding: 4px 6px; }
+.undo:disabled { opacity: .4; }
 .history-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 15px; min-width: 44px; }
 .top-line { margin: 0 4px; color: var(--text); }
 

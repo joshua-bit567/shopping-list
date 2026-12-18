@@ -715,6 +715,35 @@
   }));
 
   const VERB = { added: 'added', bought: 'bought', removed: 'deleted', restored: 'put back', edited: 'edited' };
+  // What undoing a history entry means, or null if the item has changed since
+  const EDITABLE = ['name', 'quantity', 'unit', 'brand', 'note', 'category', 'photo_path'];
+  function undoFor(ev, cur, all) {
+    if (!cur) return null;
+    const name = ev.item_name;
+    switch (ev.action) {
+      case 'added': return cur.status === 'needed' ? { fields: { status: 'removed' }, label: `${name} taken off the list` } : null;
+      case 'bought': return cur.status === 'bought' ? { fields: { status: 'needed' }, label: `${name} back on the list` } : null;
+      case 'removed': return cur.status === 'removed' ? { fields: { status: 'needed' }, label: `${name} back on the list` } : null;
+      case 'restored': {
+        if (cur.status !== 'needed') return null;
+        const before = all.find((x) => x.item_id === ev.item_id && new Date(x.at) < new Date(ev.at) && (x.action === 'bought' || x.action === 'removed'));
+        if (!before) return null;
+        return before.action === 'bought'
+          ? { fields: { status: 'bought' }, label: `${name} ticked off again` }
+          : { fields: { status: 'removed' }, label: `${name} deleted again` };
+      }
+      case 'edited': {
+        const ch = ev.changes || {};
+        const keys = Object.keys(ch).filter((k) => EDITABLE.includes(k));
+        if (!keys.length) return null;
+        if (!keys.every((k) => JSON.stringify(cur[k] ?? null) === JSON.stringify(ch[k].to ?? null))) return null;
+        if (keys.includes('name') && !ch.name.from) return null;
+        return { fields: Object.fromEntries(keys.map((k) => [k, ch[k].from ?? null])), label: `edit to ${name}` };
+      }
+      default: return null;
+    }
+  }
+
   async function loadHistory() {
     const spendingMode = state.historyFilter === 'spending';
     $('spending').hidden = !spendingMode;
@@ -723,7 +752,7 @@
     $('history-empty').hidden = true;
     if (spendingMode) return loadSpending();
     const list = $('history-list');
-    let q = sb.from('shopping_history').select('at,action,item_name,quantity,who')
+    let q = sb.from('shopping_history').select('at,action,item_name,quantity,who,item_id,changes')
       .eq('household_id', state.household.id).order('at', { ascending: false }).limit(300);
     if (state.historyFilter === 'bought') q = q.eq('action', 'bought').eq('undone', false);
     const { data, error } = await q;
@@ -733,9 +762,20 @@
       return;
     }
     $('history-empty').hidden = data.length > 0;
+    // Current state of each item, to know which changes can still be undone
+    const ids = [...new Set(data.map((r) => r.item_id))];
+    const current = new Map();
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: rows } = await sb.from('shopping_items').select('*').in('id', ids.slice(i, i + 100));
+      for (const row of rows || []) current.set(row.id, row);
+    }
+    const latestSeen = new Set();
     list.replaceChildren();
     let day = null;
     for (const r of data) {
+      const isLatest = !latestSeen.has(r.item_id);
+      latestSeen.add(r.item_id);
+      const undo = isLatest ? undoFor(r, current.get(r.item_id), data) : null;
       const d = new Date(r.at);
       const dayLabel = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
       if (dayLabel !== day) { day = dayLabel; list.append(el('h3', { class: 'group', text: dayLabel })); }
@@ -743,6 +783,15 @@
       list.append(el('div', { class: 'history-row' },
         el('span', { class: 'history-time', text: time }),
         el('span', { class: 'history-text', text: `${r.who} ${VERB[r.action] || r.action} ${r.item_name}${r.quantity ? ' (' + r.quantity + ')' : ''}` }),
+        undo ? el('button', { class: 'undo', type: 'button', 'aria-label': `Undo: ${undo.label}`, text: 'Undo',
+          onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            const row = current.get(r.item_id);
+            if (!state.items.has(row.id)) state.items.set(row.id, row);
+            updateItem(row.id, undo.fields);
+            toast(`Undone: ${undo.label}`);
+            setTimeout(loadHistory, 1200);
+          } }) : null,
       ));
     }
     // Most bought in the last 90 days
