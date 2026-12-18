@@ -68,6 +68,7 @@
     categories: DEFAULT_CATEGORIES, // [{ name, emoji, sort_order }] in walk order
     queue: loadJSON(QUEUE_KEY, []),
     knownNames: new Map(),     // lowercase name -> { name, category, count }
+    pantry: new Map(),         // item key -> pantry_estimate row (what's probably at home)
     online: navigator.onLine,
     live: false,
     flushing: false,
@@ -101,6 +102,7 @@
       items: [...state.items.values()],
       categories: state.categories,
       knownNames: [...state.knownNames],
+      pantry: [...state.pantry],
     }));
   }
   function nowIso() { return new Date().toISOString(); }
@@ -161,6 +163,7 @@
       state.members = new Map(cache.members);
       state.items = new Map(cache.items.map((i) => [i.id, i]));
       state.knownNames = new Map(cache.knownNames || []);
+      state.pantry = new Map(cache.pantry || []);
       if (cache.categories && cache.categories.length) state.categories = cache.categories;
       applyQueueLocally();
       enterMain();
@@ -212,6 +215,23 @@
     applyQueueLocally();
     saveCache();
     render();
+    loadPantry();
+  }
+
+  // Same as private.item_key in the database: "Bananas", "banana " and "BANANA" match
+  function itemKey(name) {
+    return String(name).trim().toLowerCase().replace(/\s+/g, ' ').replace(/(es|s)$/, '');
+  }
+
+  async function loadPantry() {
+    // Extra, never blocks the list: what's probably at home, and staples that have run out
+    const { data, error } = await sb.from('pantry_estimate')
+      .select('item_key,name,category,likely_status,staple,last_bought,told_status,told_at,times_bought')
+      .eq('household_id', state.household.id);
+    if (error || !data) return;
+    state.pantry = new Map(data.map((r) => [r.item_key, r]));
+    saveCache();
+    renderUsual();
   }
 
   async function loadCategories() {
@@ -392,6 +412,7 @@
   function addItems(text) {
     const parts = text.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
     let skipped = [];
+    const atHome = [];
     for (const part of parts) {
       const { name, quantity, unit } = parseEntry(part);
       if (!name) continue;
@@ -408,9 +429,32 @@
       };
       rememberName(name, row.category);
       enqueue({ type: 'insert', row: stripLocal(row) });
+      const p = state.pantry.get(itemKey(name));
+      if (p && p.likely_status === 'have') atHome.push({ id: row.id, name, p });
     }
     if (skipped.length) toast(`${skipped.join(', ')} already on the list`);
+    else if (atHome.length) {
+      // Just a heads-up: the item is still added, Undo takes it off again
+      const why = atHome.length === 1 ? ` (${haveReason(atHome[0].p)})` : '';
+      toast(`Probably at home: ${atHome.map((a) => a.name).join(', ')}${why}`,
+        () => atHome.forEach((a) => updateItem(a.id, { status: 'removed' })));
+    }
   }
+  function haveReason(p) {
+    const told = p.told_status === 'have' && p.told_at && (!p.last_bought || p.told_at.slice(0, 10) >= p.last_bought);
+    if (told) return `noted ${shortDay(p.told_at.slice(0, 10))}`;
+    if (p.last_bought) return `bought ${shortDay(p.last_bought)}`;
+    return 'noted';
+  }
+  function shortDay(isoDate) {
+    const d = new Date(isoDate + 'T12:00:00');
+    const days = Math.round((Date.now() - d.getTime()) / 864e5);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return d.toLocaleDateString('en-GB', { weekday: 'short' });
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  }
+
   function stripLocal(row) {
     const { added_by, ...rest } = row; // set by the database
     state.items.set(row.id, { ...row, _pending: true });
@@ -428,6 +472,9 @@
       // keep the local copy showing who bought it
       const cur = state.items.get(id);
       state.items.set(id, { ...cur, bought_by: state.session.user.id });
+      // and count it as at home now, until the estimate reloads
+      const k = itemKey(cur.name), p = state.pantry.get(k) || { item_key: k, name: cur.name, category: cur.category };
+      state.pantry.set(k, { ...p, likely_status: 'have', last_bought: at.slice(0, 10), told_status: null });
     }
     if (undoLabel) {
       const prev = { status: before.status };
@@ -500,7 +547,38 @@
     $('basket-count').textContent = `(${basket.length})`;
     $('basket-list').replaceChildren(...basket.map((i) => itemRow(i, true)));
     renderSuggestions();
+    renderUsual();
     setSync();
+  }
+
+  // Items usually bought that have probably run out and aren't on the list
+  function renderUsual() {
+    const box = $('usual');
+    if (!box || !state.household) return;
+    const since = Date.now() - BASKET_HOURS * 3600e3;
+    const onList = new Set();
+    for (const i of state.items.values()) {
+      if (i.status === 'needed' || (i.status === 'bought' && new Date(i.bought_at || i.updated_at).getTime() >= since)) onList.add(itemKey(i.name));
+    }
+    const rows = [...state.pantry.values()]
+      .filter((p) => (p.staple || ['low', 'out'].includes(p.told_status)) && p.likely_status !== 'have' && !onList.has(p.item_key))
+      .sort((a, b) => (b.times_bought || 0) - (a.times_bought || 0) || a.name.localeCompare(b.name))
+      .slice(0, 30);
+    box.hidden = rows.length === 0;
+    $('usual-count').textContent = `(${rows.length})`;
+    $('usual-list').replaceChildren(...rows.map((p) => {
+      const sub = p.told_status && p.likely_status === p.told_status && (!p.last_bought || (p.told_at || '').slice(0, 10) >= p.last_bought)
+        ? (p.told_status === 'low' ? 'Running low' : 'Run out') + ` · noted ${shortDay(p.told_at.slice(0, 10))}`
+        : p.last_bought ? `Last bought ${shortDay(p.last_bought)}` : '';
+      const add = () => { addItems(p.name); };
+      return el('div', { class: 'item usual-item' },
+        el('button', { class: 'item-main', type: 'button', 'aria-label': `Add ${p.name} to the list`, onclick: add },
+          iconEl(iconFor({ name: p.name, category: p.category })),
+          el('span', { class: 'item-body' },
+            el('span', { class: 'item-name', text: p.name }),
+            sub ? el('span', { class: 'item-meta', text: sub }) : null),
+          el('span', { class: 'add-plus', 'aria-hidden': 'true', text: '+' })));
+    }));
   }
 
   function renderSuggestions() {
