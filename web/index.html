@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f7a4d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Shopping">
+  <meta name="referrer" content="no-referrer">
+  <title>Shopping</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Sign in -->
+    <section id="view-signin" class="view" hidden>
+      <div class="signin-card">
+        <img src="icons/icon-192.png" alt="" class="signin-logo" width="72" height="72">
+        <h1>Shopping</h1>
+        <form id="signin-form" autocomplete="on">
+          <label>Email
+            <input id="signin-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+          </label>
+          <label>Password
+            <input id="signin-password" name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <button type="submit" class="primary" id="signin-button">Sign in</button>
+          <p id="signin-error" class="error" role="alert"></p>
+        </form>
+        <p class="muted small">Accounts are invite-only. Forgotten your password? Ask the person who invited you to reset it.</p>
+      </div>
+    </section>
+
+    <!-- Not in a household yet -->
+    <section id="view-nohousehold" class="view" hidden>
+      <div class="signin-card">
+        <h1>Almost there</h1>
+        <p>Your account isn't part of a household yet. Ask the person who invited you to add your email, then tap Try again.</p>
+        <button class="primary" id="retry-household">Try again</button>
+        <button class="link" id="signout-2">Sign out</button>
+      </div>
+    </section>
+
+    <!-- Main -->
+    <section id="view-main" class="view" hidden>
+      <header class="topbar">
+        <div class="title-row">
+          <h1 id="household-name">Shopping</h1>
+          <button id="sync-status" class="sync" type="button" aria-live="polite"><span class="dot"></span><span class="sync-text">Connecting</span></button>
+          <button id="menu-button" class="icon-button" type="button" aria-label="Menu">⋯</button>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button role="tab" data-tab="list" aria-selected="true">List</button>
+          <button role="tab" data-tab="history" aria-selected="false">History</button>
+        </nav>
+      </header>
+
+      <div id="tab-list" class="tab-panel">
+        <form id="add-form" class="add-bar" autocomplete="off">
+          <input id="add-input" type="text" placeholder="Add an item, e.g. 2 milk" enterkeyhint="done" autocapitalize="sentences" autocorrect="on" maxlength="200">
+          <button type="submit" class="primary" aria-label="Add">Add</button>
+        </form>
+        <div id="suggestions" class="suggestions"></div>
+        <div id="list"></div>
+        <p id="empty-list" class="empty" hidden>The list is empty. Add something above.</p>
+        <details id="basket" class="basket" hidden>
+          <summary>In the basket <span id="basket-count"></span></summary>
+          <div id="basket-list"></div>
+        </details>
+      </div>
+
+      <div id="tab-history" class="tab-panel" hidden>
+        <div class="history-filters">
+          <button class="chip" data-filter="bought" aria-pressed="true">Bought</button>
+          <button class="chip" data-filter="all" aria-pressed="false">All changes</button>
+        </div>
+        <div id="top-items" class="top-items"></div>
+        <div id="history-list"></div>
+        <p id="history-empty" class="empty" hidden>Nothing here yet.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- Edit item -->
+  <dialog id="edit-dialog">
+    <form method="dialog" id="edit-form">
+      <h2>Edit item</h2>
+      <label>Item<input id="edit-name" maxlength="200" required></label>
+      <label>Quantity<input id="edit-quantity" maxlength="50" placeholder="e.g. 2, 500g"></label>
+      <label>Note<input id="edit-note" maxlength="500" placeholder="e.g. semi-skimmed"></label>
+      <label>Aisle<select id="edit-category"></select></label>
+      <p id="edit-meta" class="muted small"></p>
+      <div class="dialog-buttons">
+        <button type="button" id="edit-delete" class="danger">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" id="edit-cancel">Cancel</button>
+        <button type="submit" class="primary" id="edit-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Menu -->
+  <dialog id="menu-dialog">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <p id="menu-signed-in" class="muted small"></p>
+      <label>Your name (shown to others)<input id="menu-name" maxlength="50"></label>
+      <button type="button" id="menu-save-name">Save name</button>
+      <hr>
+      <label>New password<input id="menu-password" type="password" autocomplete="new-password" minlength="8"></label>
+      <button type="button" id="menu-save-password">Change password</button>
+      <p id="menu-message" class="muted small" role="status"></p>
+      <hr>
+      <div class="dialog-buttons">
+        <button type="button" id="menu-signout" class="danger">Sign out</button>
+        <span class="spacer"></span>
+        <button value="close" class="primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden><span id="toast-text"></span><button id="toast-undo" type="button">Undo</button></div>
+
+  <script src="config.js"></script>
+  <script src="vendor/supabase-2.120.1.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
