@@ -91,6 +91,9 @@ label input, label select { margin-top: 4px; }
 .order-row .order-move { width: 40px; height: 36px; font-size: 18px; padding: 0 !important; }
 .order-row .order-move:disabled { opacity: .25; }
 .basket { margin-top: 24px; }
+.usual-item .item-main { padding-right: 4px; }
+.add-plus { width: 40px; font-size: 26px; color: var(--green); text-align: center; flex: none; }
+#usual + .basket { margin-top: 8px; }
 .basket summary { color: var(--muted); padding: 8px 4px; font-weight: 600; }
 
 /* history */
