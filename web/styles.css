@@ -138,3 +138,5 @@ dialog { max-height: 92vh; overflow-y: auto; }
 .bar-track { height: 10px; }
 .bar { display: block; height: 10px; background: var(--green); border-radius: 0 4px 4px 0; }
 .bar-value { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text); }
+.icon img { width: 32px; height: 32px; display: block; }
+.item.done .icon img { filter: grayscale(1); }

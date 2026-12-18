@@ -359,6 +359,10 @@
     const hit = lookup(name);
     return hit ? normCategory(hit.category) : 'Other';
   }
+  function iconEl(icon) {
+    if (icon.startsWith('img:')) return el('span', { class: 'icon', 'aria-hidden': 'true' }, el('img', { src: icon.slice(4), alt: '' }));
+    return el('span', { class: 'icon', 'aria-hidden': 'true', text: icon });
+  }
   function iconFor(item) {
     const hit = lookup(item.name);
     if (hit) return hit.emoji;
@@ -462,7 +466,7 @@
         'aria-label': inBasket ? `Put ${it.name} back on the list` : `Tick off ${it.name}`,
         onclick: toggle,
       },
-        el('span', { class: 'icon', 'aria-hidden': 'true', text: iconFor(it) }),
+        iconEl(iconFor(it)),
         el('span', { class: 'item-body' },
           el('span', { class: 'item-name', text: it.name }),
           meta ? el('span', { class: 'item-meta', text: meta }) : null),

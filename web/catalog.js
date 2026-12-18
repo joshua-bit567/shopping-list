@@ -1,5 +1,5 @@
 // Item catalogue: picks an icon and an aisle for each item name.
-// Format: [category, emoji, 'keyword|keyword|...']. The longest matching keyword wins,
+// Format: [category, emoji or 'img:<path>' for a custom picture, 'keyword|keyword|...']. The longest matching keyword wins,
 // so "ice cream" beats "cream" and "sweet potato" beats "potato".
 window.CATALOG = [
   // Fruits & Vegetables
@@ -7,7 +7,7 @@ window.CATALOG = [
   ['Fruits & Vegetables', '🍌', 'banana'],
   ['Fruits & Vegetables', '🍊', 'orange|satsuma|clementine|mandarin|easy peeler'],
   ['Fruits & Vegetables', '🍋', 'lemon'],
-  ['Fruits & Vegetables', '🍋‍🟩', 'lime|limes'],
+  ['Fruits & Vegetables', 'img:icons/lime.svg', 'lime|limes'],
   ['Fruits & Vegetables', '🍇', 'grape'],
   ['Fruits & Vegetables', '🍓', 'strawberr'],
   ['Fruits & Vegetables', '🫐', 'blueberr|blackberr|berries'],
