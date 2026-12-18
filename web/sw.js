@@ -1,8 +1,8 @@
 // Keeps the app itself available with no signal. Data never goes through here:
 // requests to Supabase are left alone. Bump VERSION when releasing a new version.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = [
-  './', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'config.js', 'catalog.js', 'manifest.webmanifest',
   'vendor/supabase-2.120.1.js', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

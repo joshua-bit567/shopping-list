@@ -116,6 +116,8 @@
       <button type="button" id="menu-save-password">Change password</button>
       <p id="menu-message" class="muted small" role="status"></p>
       <hr>
+      <button type="button" id="menu-order">Change aisle order</button>
+      <hr>
       <div class="dialog-buttons">
         <button type="button" id="menu-signout" class="danger">Sign out</button>
         <span class="spacer"></span>
@@ -124,9 +126,25 @@
     </form>
   </dialog>
 
+  <!-- Aisle order -->
+  <dialog id="order-dialog">
+    <form method="dialog" id="order-form">
+      <h2>Aisle order</h2>
+      <p class="muted small">Put the aisles in the order you walk round the shop. This changes the list for everyone.</p>
+      <ol id="order-list" class="order-list"></ol>
+      <p id="order-message" class="muted small" role="status"></p>
+      <div class="dialog-buttons">
+        <span class="spacer"></span>
+        <button type="button" id="order-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" hidden><span id="toast-text"></span><button id="toast-undo" type="button">Undo</button></div>
 
   <script src="config.js"></script>
+  <script src="catalog.js"></script>
   <script src="vendor/supabase-2.120.1.js"></script>
   <script src="app.js"></script>
 </body>

@@ -17,24 +17,41 @@
   const CACHE_KEY = 'shopping-cache-v1';
   const QUEUE_KEY = 'shopping-queue-v1';
 
-  // Rough UK supermarket order
-  const CATEGORIES = [
-    'Fruit & veg', 'Bakery', 'Meat & fish', 'Dairy & eggs', 'Chilled', 'Cupboard',
-    'Frozen', 'Drinks', 'Snacks', 'Household', 'Toiletries', 'Other',
-  ];
-  const KEYWORDS = {
-    'Fruit & veg': 'apple banana orange lemon lime grape berry berries strawberr raspberr blueberr melon pear peach plum mango pineapple kiwi avocado tomato potato onion garlic carrot broccoli cauliflower spinach lettuce salad cucumber pepper courgette aubergine mushroom leek celery cabbage kale sprout pea bean herb basil coriander parsley mint ginger chilli squash sweetcorn beetroot rocket spring onion fruit veg',
-    'Bakery': 'bread loaf roll bagel croissant bun wrap tortilla pitta naan crumpet muffin baguette sourdough cake',
-    'Meat & fish': 'chicken beef pork lamb mince sausage bacon ham turkey steak salmon cod fish prawn tuna mackerel haddock chorizo burger',
-    'Dairy & eggs': 'milk butter cheese cheddar mozzarella parmesan yoghurt yogurt cream egg eggs creme fraiche halloumi feta',
-    'Chilled': 'hummus houmous tofu pesto dip ready meal fresh pasta pizza quiche coleslaw',
-    'Cupboard': 'pasta rice flour sugar oil vinegar salt pepper spice stock cereal oats porridge tin tinned chopped tomatoes beans lentil chickpea noodle sauce ketchup mayo mustard jam honey peanut butter tea coffee biscuit soup',
-    'Frozen': 'frozen ice cream ice lolly chips peas',
-    'Drinks': 'juice water squash cola lemonade beer wine gin tonic soda',
-    'Snacks': 'crisps chocolate sweets popcorn nuts snack',
-    'Household': 'toilet roll kitchen roll bin bag washing up liquid detergent dishwasher tablet sponge cleaner bleach foil cling film battery bulb',
-    'Toiletries': 'shampoo conditioner soap shower gel toothpaste toothbrush deodorant razor tissues cotton plaster sun cream',
+  // Used until the household's own list loads from the database (same as the database default:
+  // Bring-style aisles in a typical UK Aldi walk order).
+  const DEFAULT_CATEGORIES = [
+    ['Fruits & Vegetables', '🥦'], ['Bread & Pastries', '🥖'], ['Meat & Fish', '🥩'],
+    ['Milk & Cheese', '🧀'], ['Chilled & Convenience', '🥗'], ['Grain Products', '🍝'],
+    ['Ingredients & Spices', '🧂'], ['Snacks & Sweets', '🍫'], ['Beverages', '🥤'],
+    ['Household', '🧻'], ['Personal Care', '🧴'], ['Pet Supplies', '🐾'],
+    ['Home & Garden', '🪴'], ['Frozen', '🧊'], ['Other', '📦'],
+  ].map(([name, emoji], i) => ({ name, emoji, sort_order: i + 1 }));
+  // Names from the first version of the app
+  const LEGACY = {
+    'Fruit & veg': 'Fruits & Vegetables', 'Bakery': 'Bread & Pastries', 'Meat & fish': 'Meat & Fish',
+    'Dairy & eggs': 'Milk & Cheese', 'Chilled': 'Chilled & Convenience', 'Cupboard': 'Ingredients & Spices',
+    'Drinks': 'Beverages', 'Snacks': 'Snacks & Sweets', 'Toiletries': 'Personal Care',
   };
+
+  // Catalogue lookup: longest keyword that starts a word in the item name
+  const CATALOG = [];
+  for (const [category, emoji, words] of window.CATALOG || []) {
+    for (const w of words.split('|')) CATALOG.push({ w, category, emoji });
+  }
+  CATALOG.sort((a, b) => b.w.length - a.w.length);
+  const catalogCache = new Map();
+  function lookup(name) {
+    const key = name.toLowerCase().replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (catalogCache.has(key)) return catalogCache.get(key);
+    const padded = ' ' + key + ' ';
+    let hit = CATALOG.find((c) => padded.includes(' ' + c.w)) || null;
+    // Words that move an item to a different aisle whatever it is ("tinned tomatoes", "frozen peas")
+    const moved = /\b(frozen)\b/.test(key) ? 'Frozen'
+      : /\b(tinned|canned|tin of|can of|dried|jar of)\b/.test(key) ? 'Ingredients & Spices' : null;
+    if (moved) hit = { w: '', emoji: moved === 'Frozen' ? (hit ? hit.emoji : '🧊') : '🥫', category: moved };
+    catalogCache.set(key, hit);
+    return hit;
+  }
 
   // ---------- state ----------
   const state = {
@@ -42,6 +59,7 @@
     household: null,           // { id, name }
     members: new Map(),        // user_id -> display_name
     items: new Map(),          // id -> item row (server row with local changes applied)
+    categories: DEFAULT_CATEGORIES, // [{ name, emoji, sort_order }] in walk order
     queue: loadJSON(QUEUE_KEY, []),
     knownNames: new Map(),     // lowercase name -> { name, category, count }
     online: navigator.onLine,
@@ -75,6 +93,7 @@
       household: state.household,
       members: [...state.members],
       items: [...state.items.values()],
+      categories: state.categories,
       knownNames: [...state.knownNames],
     }));
   }
@@ -136,6 +155,7 @@
       state.members = new Map(cache.members);
       state.items = new Map(cache.items.map((i) => [i.id, i]));
       state.knownNames = new Map(cache.knownNames || []);
+      if (cache.categories && cache.categories.length) state.categories = cache.categories;
       applyQueueLocally();
       enterMain();
     }
@@ -172,16 +192,27 @@
     if (!state.household) return;
     const since = new Date(Date.now() - BASKET_HOURS * 3600e3).toISOString();
     const hid = state.household.id;
-    const [items, members] = await Promise.all([
+    const [items, members, cats] = await Promise.all([
       sb.from('shopping_items').select('*').eq('household_id', hid)
         .or(`status.eq.needed,and(status.eq.bought,bought_at.gte.${since})`),
       sb.from('household_members').select('user_id,display_name').eq('household_id', hid),
+      sb.from('shopping_categories').select('name,emoji,sort_order').eq('household_id', hid).order('sort_order'),
     ]);
     if (items.error) throw items.error;
     if (members.error) throw members.error;
+    if (!cats.error && cats.data.length) state.categories = cats.data;
     state.members = new Map(members.data.map((m) => [m.user_id, m.display_name || 'Someone']));
     state.items = new Map(items.data.map((i) => [i.id, i]));
     applyQueueLocally();
+    saveCache();
+    render();
+  }
+
+  async function loadCategories() {
+    const { data, error } = await sb.from('shopping_categories').select('name,emoji,sort_order')
+      .eq('household_id', state.household.id).order('sort_order');
+    if (error || !data.length) return;
+    state.categories = data;
     saveCache();
     render();
   }
@@ -234,6 +265,9 @@
           saveCache();
           render();
         })
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'shopping_categories', filter: `household_id=eq.${hid}` },
+        () => loadCategories())
       .subscribe((status) => {
         state.live = status === 'SUBSCRIBED';
         setSync();
@@ -308,17 +342,23 @@
   }
 
   // ---------- actions ----------
+  function categoryNames() { return state.categories.map((c) => c.name); }
+  function normCategory(cat) {
+    const c = LEGACY[cat] || cat;
+    return categoryNames().includes(c) ? c : 'Other';
+  }
   function guessCategory(name) {
     const known = state.knownNames.get(name.toLowerCase());
-    if (known && known.category) return known.category;
-    const n = ' ' + name.toLowerCase() + ' ';
-    let best = null, bestLen = 0;
-    for (const [cat, words] of Object.entries(KEYWORDS)) {
-      for (const w of words.split(' ')) {
-        if (w.length > bestLen && n.includes(w)) { best = cat; bestLen = w.length; }
-      }
-    }
-    return best || 'Other';
+    if (known && known.category && categoryNames().includes(normCategory(known.category))
+        && normCategory(known.category) !== 'Other') return normCategory(known.category);
+    const hit = lookup(name);
+    return hit ? normCategory(hit.category) : 'Other';
+  }
+  function iconFor(item) {
+    const hit = lookup(item.name);
+    if (hit) return hit.emoji;
+    const cat = state.categories.find((c) => c.name === normCategory(item.category));
+    return (cat && cat.emoji) || '🛒';
   }
   function rememberName(name, category) {
     const k = name.toLowerCase();
@@ -404,19 +444,23 @@
   function itemRow(it, inBasket) {
     const meta = [it.quantity, it.note].filter(Boolean).join(' · ');
     const by = inBasket ? whoName(it.bought_by) : whoName(it.added_by);
-    const row = el('div', { class: 'item' + (inBasket ? ' done' : '') + (it._pending ? ' pending' : '') },
+    const toggle = () => inBasket
+      ? updateItem(it.id, { status: 'needed' }, `${it.name} back on the list`)
+      : updateItem(it.id, { status: 'bought' }, `${it.name} ticked off`);
+    return el('div', { class: 'item' + (inBasket ? ' done' : '') + (it._pending ? ' pending' : '') },
       el('button', {
-        class: 'tick', type: 'button', 'aria-label': inBasket ? `Put ${it.name} back on the list` : `Tick off ${it.name}`,
-        onclick: () => inBasket
-          ? updateItem(it.id, { status: 'needed' }, `${it.name} back on the list`)
-          : updateItem(it.id, { status: 'bought' }, `${it.name} ticked off`),
-      }, el('span', { class: 'circle' })),
-      el('button', { class: 'item-body', type: 'button', onclick: () => openEdit(it.id) },
-        el('span', { class: 'item-name', text: it.name }),
-        meta ? el('span', { class: 'item-meta', text: meta }) : null),
-      el('span', { class: 'who', title: (inBasket ? 'Bought by ' : 'Added by ') + by, text: by === 'You' ? '' : by.slice(0, 1) }),
+        class: 'item-main', type: 'button',
+        'aria-label': inBasket ? `Put ${it.name} back on the list` : `Tick off ${it.name}`,
+        onclick: toggle,
+      },
+        el('span', { class: 'icon', 'aria-hidden': 'true', text: iconFor(it) }),
+        el('span', { class: 'item-body' },
+          el('span', { class: 'item-name', text: it.name }),
+          meta ? el('span', { class: 'item-meta', text: meta }) : null),
+        el('span', { class: 'who', title: (inBasket ? 'Bought by ' : 'Added by ') + by, text: by === 'You' ? '' : by.slice(0, 1) }),
+      ),
+      el('button', { class: 'edit', type: 'button', 'aria-label': `Edit ${it.name}`, onclick: () => openEdit(it.id), text: '⋯' }),
     );
-    return row;
   }
 
   function render() {
@@ -426,14 +470,16 @@
     list.replaceChildren();
     const groups = new Map();
     for (const it of needed) {
-      const c = CATEGORIES.includes(it.category) ? it.category : 'Other';
+      const c = normCategory(it.category);
       if (!groups.has(c)) groups.set(c, []);
       groups.get(c).push(it);
     }
-    for (const cat of CATEGORIES) {
-      const items = groups.get(cat);
+    for (const cat of state.categories) {
+      const items = groups.get(cat.name);
       if (!items) continue;
-      list.append(el('h3', { class: 'group', text: cat }), ...items.map((i) => itemRow(i, false)));
+      list.append(
+        el('h3', { class: 'group' }, el('span', { class: 'group-icon', 'aria-hidden': 'true', text: cat.emoji || '' }), cat.name),
+        ...items.map((i) => itemRow(i, false)));
     }
     $('empty-list').hidden = needed.length > 0;
     $('basket').hidden = basket.length === 0;
@@ -488,7 +534,9 @@
   // ---------- edit dialog ----------
   let editingId = null;
   const catSelect = $('edit-category');
-  for (const c of CATEGORIES) catSelect.append(el('option', { value: c, text: c }));
+  function fillCategorySelect() {
+    catSelect.replaceChildren(...state.categories.map((c) => el('option', { value: c.name, text: `${c.emoji || ''} ${c.name}`.trim() })));
+  }
 
   function openEdit(id) {
     const it = state.items.get(id);
@@ -497,7 +545,8 @@
     $('edit-name').value = it.name;
     $('edit-quantity').value = it.quantity || '';
     $('edit-note').value = it.note || '';
-    catSelect.value = CATEGORIES.includes(it.category) ? it.category : 'Other';
+    fillCategorySelect();
+    catSelect.value = normCategory(it.category);
     const added = new Date(it.added_at);
     $('edit-meta').textContent = `Added by ${whoName(it.added_by)}, ${added.toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}`;
     $('edit-dialog').showModal();
@@ -550,6 +599,36 @@
     const { error } = await sb.auth.updateUser({ password: pw });
     $('menu-message').textContent = error ? 'Couldn\'t change it: ' + error.message : 'Password changed.';
     if (!error) $('menu-password').value = '';
+  });
+
+  // ---------- aisle order ----------
+  let orderDraft = [];
+  function renderOrder() {
+    $('order-list').replaceChildren(...orderDraft.map((c, i) => el('li', { class: 'order-row' },
+      el('span', { class: 'order-name', text: `${c.emoji || ''} ${c.name}`.trim() }),
+      el('button', { type: 'button', class: 'order-move', 'aria-label': `Move ${c.name} up`, disabled: i === 0,
+        onclick: () => { [orderDraft[i - 1], orderDraft[i]] = [orderDraft[i], orderDraft[i - 1]]; renderOrder(); }, text: '↑' }),
+      el('button', { type: 'button', class: 'order-move', 'aria-label': `Move ${c.name} down`, disabled: i === orderDraft.length - 1,
+        onclick: () => { [orderDraft[i + 1], orderDraft[i]] = [orderDraft[i], orderDraft[i + 1]]; renderOrder(); }, text: '↓' }),
+    )));
+  }
+  $('menu-order').addEventListener('click', () => {
+    $('menu-dialog').close();
+    orderDraft = state.categories.map((c) => ({ ...c }));
+    $('order-message').textContent = '';
+    renderOrder();
+    $('order-dialog').showModal();
+  });
+  $('order-cancel').addEventListener('click', () => $('order-dialog').close());
+  $('order-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const rows = orderDraft.map((c, i) => ({ household_id: state.household.id, name: c.name, emoji: c.emoji, sort_order: i + 1 }));
+    const { error } = await sb.from('shopping_categories').upsert(rows, { onConflict: 'household_id,name' });
+    if (error) { $('order-message').textContent = state.online ? 'Couldn\'t save: ' + error.message : 'You need a connection to change the order.'; return; }
+    state.categories = rows.map(({ name, emoji, sort_order }) => ({ name, emoji, sort_order }));
+    saveCache();
+    render();
+    $('order-dialog').close();
   });
 
   // ---------- tabs + history ----------
