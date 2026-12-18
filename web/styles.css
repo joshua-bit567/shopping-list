@@ -1,27 +1,15 @@
 :root {
-  --green: #1f7a4d;
-  --green-soft: #e6f2ec;
-  --bg: #f6f6f3;
-  --card: #ffffff;
-  --text: #1d1d1b;
-  --muted: #6b6b66;
-  --line: #e3e3de;
-  --danger: #b3261e;
-  --amber: #b26a00;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --green: #4fbf88;
-    --green-soft: #1d3328;
-    --bg: #121212;
-    --card: #1e1e1e;
-    --text: #ececea;
-    --muted: #a0a09a;
-    --line: #2e2e2c;
-    --danger: #f2b8b5;
-    --amber: #f0b04a;
-  }
+  /* Always dark */
+  --green: #4fbf88;
+  --green-soft: #1d3328;
+  --bg: #121212;
+  --card: #1e1e1e;
+  --text: #ececea;
+  --muted: #a0a09a;
+  --line: #2e2e2c;
+  --danger: #f2b8b5;
+  --amber: #f0b04a;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
@@ -40,7 +28,7 @@ input:focus, select:focus { outline: 2px solid var(--green); outline-offset: -1p
 label { display: block; margin: 0 0 12px; font-size: 15px; color: var(--muted); }
 label input, label select { margin-top: 4px; }
 .primary { background: var(--green); color: #fff; border-radius: 10px; padding: 11px 16px; font-weight: 600; }
-@media (prefers-color-scheme: dark) { .primary { color: #0b1f15; } }
+.primary { color: #0b1f15; }
 .danger { color: var(--danger); padding: 11px 4px; }
 .link { color: var(--green); padding: 12px; }
 .muted { color: var(--muted); }
@@ -122,7 +110,7 @@ dialog button:not(.primary):not(.danger) { padding: 11px 12px; color: var(--gree
 
 /* toast */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom));
-  background: #2b2b29; color: #fff; border-radius: 12px; padding: 10px 14px; display: flex; gap: 16px; align-items: center;
+  background: #3a3a37; color: #fff; border-radius: 12px; padding: 10px 14px; display: flex; gap: 16px; align-items: center;
   max-width: 92vw; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 20; }
 .toast button { color: #8fe0b5; font-weight: 700; }
 
