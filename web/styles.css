@@ -125,3 +125,24 @@ dialog button:not(.primary):not(.danger) { padding: 11px 12px; color: var(--gree
   background: #2b2b29; color: #fff; border-radius: 12px; padding: 10px 14px; display: flex; gap: 16px; align-items: center;
   max-width: 92vw; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 20; }
 .toast button { color: #8fe0b5; font-weight: 700; }
+
+/* edit dialog extras */
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.photo-field { margin: 0 0 8px; }
+.photo-field img { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px; margin-bottom: 8px; }
+.photo-buttons { display: flex; gap: 8px; }
+.file-button { color: var(--green); font-weight: 600; padding: 11px 12px; margin: 0; cursor: pointer; font-size: 17px; }
+dialog { max-height: 92vh; overflow-y: auto; }
+
+/* spending */
+.spending { margin-top: 12px; }
+.small-chip { font-size: 14px; padding: 4px 10px; }
+.hero { background: var(--card); border-radius: 14px; padding: 16px; margin: 12px 0 4px; }
+.hero-label { color: var(--muted); font-size: 14px; }
+.hero-number { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hero-sub { color: var(--muted); font-size: 14px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; align-items: center; gap: 10px; padding: 6px 4px; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.bar-track { height: 10px; }
+.bar { display: block; height: 10px; background: var(--green); border-radius: 0 4px 4px 0; }
+.bar-value { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text); }

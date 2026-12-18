@@ -78,6 +78,15 @@
         <div class="history-filters">
           <button class="chip" data-filter="bought" aria-pressed="true">Bought</button>
           <button class="chip" data-filter="all" aria-pressed="false">All changes</button>
+          <button class="chip" data-filter="spending" aria-pressed="false">Spending</button>
+        </div>
+        <div id="spending" class="spending" hidden>
+          <div class="history-filters" id="spend-periods">
+            <button class="chip small-chip" data-period="month" aria-pressed="true">This month</button>
+            <button class="chip small-chip" data-period="3m" aria-pressed="false">3 months</button>
+            <button class="chip small-chip" data-period="year" aria-pressed="false">12 months</button>
+          </div>
+          <div id="spending-body"></div>
         </div>
         <div id="top-items" class="top-items"></div>
         <div id="history-list"></div>
@@ -91,8 +100,23 @@
     <form method="dialog" id="edit-form">
       <h2>Edit item</h2>
       <label>Item<input id="edit-name" maxlength="200" required></label>
-      <label>Quantity<input id="edit-quantity" maxlength="50" placeholder="e.g. 2, 500g"></label>
+      <div class="row2">
+        <label>Quantity<input id="edit-quantity" maxlength="50" inputmode="decimal" placeholder="e.g. 2"></label>
+        <label>Unit<select id="edit-unit">
+          <option value="">–</option><option>g</option><option>kg</option><option>ml</option><option>l</option>
+          <option>pack</option><option>tin</option><option>bottle</option><option>jar</option><option>bag</option><option>box</option><option>each</option>
+        </select></label>
+      </div>
+      <label>Brand<input id="edit-brand" maxlength="80" placeholder="e.g. Cowbelle"></label>
       <label>Note<input id="edit-note" maxlength="500" placeholder="e.g. semi-skimmed"></label>
+      <div class="photo-field">
+        <img id="edit-photo-img" alt="Photo of the item" hidden>
+        <div class="photo-buttons">
+          <label class="file-button">Add photo<input id="edit-photo-input" type="file" accept="image/*" hidden></label>
+          <button type="button" id="edit-photo-remove" hidden>Remove photo</button>
+        </div>
+        <p id="edit-photo-status" class="muted small" role="status"></p>
+      </div>
       <label>Aisle<select id="edit-category"></select></label>
       <p id="edit-meta" class="muted small"></p>
       <div class="dialog-buttons">

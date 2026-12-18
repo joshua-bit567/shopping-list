@@ -366,30 +366,33 @@
     state.knownNames.set(k, { name, category: category || cur?.category || null, count: (cur?.count || 0) + (cur ? 0 : 1) });
   }
 
+  const UNITS = { g: 'g', gram: 'g', grams: 'g', kg: 'kg', ml: 'ml', l: 'l', litre: 'l', litres: 'l', liter: 'l',
+    pack: 'pack', packs: 'pack', tin: 'tin', tins: 'tin', bottle: 'bottle', bottles: 'bottle', jar: 'jar', jars: 'jar',
+    bag: 'bag', bags: 'bag', box: 'box', boxes: 'box' };
   function parseEntry(text) {
     let name = text.trim().replace(/\s+/g, ' ');
-    let quantity = null;
-    let m = name.match(/^(\d+(?:\.\d+)?\s*(?:x|kg|g|l|ml|pack|packs|tins?|bottles?)?)\s+(.+)$/i);
-    if (m) { quantity = m[1].replace(/\s*x$/i, ''); name = m[2]; }
+    let quantity = null, unit = null;
+    let m = name.match(/^(\d+(?:\.\d+)?)\s*(x|kg|g|grams?|ml|l|litres?|liter|packs?|tins?|bottles?|jars?|bags?|box(?:es)?)?\s+(.+)$/i);
+    if (m) { quantity = m[1]; unit = m[2] ? (UNITS[m[2].toLowerCase()] || null) : null; name = m[3]; }
     else if ((m = name.match(/^(.+?)\s+x\s*(\d+)$/i))) { name = m[1]; quantity = m[2]; }
     if (name) name = name.charAt(0).toUpperCase() + name.slice(1);
-    return { name, quantity };
+    return { name, quantity, unit };
   }
 
   function addItems(text) {
     const parts = text.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
     let skipped = [];
     for (const part of parts) {
-      const { name, quantity } = parseEntry(part);
+      const { name, quantity, unit } = parseEntry(part);
       if (!name) continue;
       const dup = [...state.items.values()].find((i) => i.status === 'needed' && i.name.toLowerCase() === name.toLowerCase());
       if (dup) {
-        if (quantity && quantity !== dup.quantity) updateItem(dup.id, { quantity });
+        if (quantity && (quantity !== dup.quantity || unit !== (dup.unit || null))) updateItem(dup.id, { quantity, unit });
         else skipped.push(name);
         continue;
       }
       const row = {
-        id: uuid(), household_id: state.household.id, name, quantity,
+        id: uuid(), household_id: state.household.id, name, quantity, unit,
         category: guessCategory(name), status: 'needed', added_at: nowIso(),
         added_by: state.session.user.id,
       };
@@ -442,7 +445,8 @@
   }
 
   function itemRow(it, inBasket) {
-    const meta = [it.quantity, it.note].filter(Boolean).join(' · ');
+    const qty = it.quantity ? (it.unit && it.unit !== 'each' ? `${it.quantity}${/^(g|kg|ml|l)$/.test(it.unit) ? '' : ' '}${it.unit}` : it.quantity) : null;
+    const meta = [qty, it.brand, it.note, it.photo_path ? '📷' : null].filter(Boolean).join(' · ');
     const by = inBasket ? whoName(it.bought_by) : whoName(it.added_by);
     const toggle = () => inBasket
       ? updateItem(it.id, { status: 'needed' }, `${it.name} back on the list`)
@@ -544,7 +548,12 @@
     editingId = id;
     $('edit-name').value = it.name;
     $('edit-quantity').value = it.quantity || '';
+    $('edit-unit').value = it.unit || '';
+    $('edit-brand').value = it.brand || '';
     $('edit-note').value = it.note || '';
+    editPhotoPath = it.photo_path || null;
+    $('edit-photo-status').textContent = '';
+    showEditPhoto();
     fillCategorySelect();
     catSelect.value = normCategory(it.category);
     const added = new Date(it.added_at);
@@ -558,7 +567,10 @@
     const fields = {
       name: $('edit-name').value.trim() || it.name,
       quantity: $('edit-quantity').value.trim() || null,
+      unit: $('edit-unit').value || null,
+      brand: $('edit-brand').value.trim() || null,
       note: $('edit-note').value.trim() || null,
+      photo_path: editPhotoPath,
       category: catSelect.value,
     };
     const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => (it[k] ?? null) !== v));
@@ -571,6 +583,63 @@
     $('edit-dialog').close();
   });
   $('edit-cancel').addEventListener('click', () => $('edit-dialog').close());
+
+  // ---------- photos (private storage, signed links) ----------
+  let editPhotoPath = null;
+  const photoUrls = new Map();
+  async function photoUrl(path) {
+    const hit = photoUrls.get(path);
+    if (hit && hit.expires > Date.now()) return hit.url;
+    const { data, error } = await sb.storage.from('shopping-photos').createSignedUrl(path, 3600);
+    if (error) return null;
+    photoUrls.set(path, { url: data.signedUrl, expires: Date.now() + 3000e3 });
+    return data.signedUrl;
+  }
+  async function showEditPhoto() {
+    const img = $('edit-photo-img');
+    $('edit-photo-remove').hidden = !editPhotoPath;
+    if (!editPhotoPath) { img.hidden = true; img.removeAttribute('src'); return; }
+    const url = await photoUrl(editPhotoPath);
+    if (url) { img.src = url; img.hidden = false; } else { img.hidden = true; $('edit-photo-status').textContent = 'Photo needs a connection to show.'; }
+  }
+  function shrinkImage(file, maxSide = 1280) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not read the photo'))), 'image/jpeg', 0.8);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read the photo')); };
+      img.src = url;
+    });
+  }
+  $('edit-photo-input').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file || !editingId) return;
+    $('edit-photo-status').textContent = 'Uploading…';
+    try {
+      const blob = await shrinkImage(file);
+      const path = `${state.household.id}/${editingId}/${uuid()}.jpg`;
+      const { error } = await sb.storage.from('shopping-photos').upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      editPhotoPath = path;
+      $('edit-photo-status').textContent = 'Photo added. Tap Save to keep it.';
+      showEditPhoto();
+    } catch (err) {
+      $('edit-photo-status').textContent = state.online ? 'Couldn\'t upload: ' + (err.message || err) : 'Adding a photo needs a connection.';
+    }
+  });
+  $('edit-photo-remove').addEventListener('click', () => {
+    editPhotoPath = null;
+    $('edit-photo-status').textContent = 'Photo will be removed when you tap Save.';
+    showEditPhoto();
+  });
   $('edit-delete').addEventListener('click', () => {
     const it = state.items.get(editingId);
     $('edit-dialog').close();
@@ -647,6 +716,12 @@
 
   const VERB = { added: 'added', bought: 'bought', removed: 'deleted', restored: 'put back', edited: 'edited' };
   async function loadHistory() {
+    const spendingMode = state.historyFilter === 'spending';
+    $('spending').hidden = !spendingMode;
+    $('history-list').hidden = spendingMode;
+    $('top-items').hidden = spendingMode;
+    $('history-empty').hidden = true;
+    if (spendingMode) return loadSpending();
     const list = $('history-list');
     let q = sb.from('shopping_history').select('at,action,item_name,quantity,who')
       .eq('household_id', state.household.id).order('at', { ascending: false }).limit(300);
@@ -686,6 +761,79 @@
           el('p', { class: 'top-line', text: best.map((b) => `${b.name} ×${b.n}`).join(' · ') }));
       }
     }
+  }
+
+  // ---------- spending ----------
+  let spendPeriod = 'month';
+  document.querySelectorAll('#spend-periods .chip').forEach((b) => b.addEventListener('click', () => {
+    spendPeriod = b.dataset.period;
+    document.querySelectorAll('#spend-periods .chip').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    loadSpending();
+  }));
+  const money = (n) => (n < 0 ? '−£' : '£') + (Math.round(Math.abs(n) * 100) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function periodStart(p, now = new Date()) {
+    if (p === 'month') return new Date(now.getFullYear(), now.getMonth(), 1);
+    if (p === '3m') return new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    return new Date(now.getFullYear(), now.getMonth() - 11, 1);
+  }
+  function barList(title, rows, labelOf) {
+    if (!rows.length) return null;
+    const max = Math.max(...rows.map((r) => r.total), 0.01);
+    return el('section', { class: 'spend-section' },
+      el('h3', { class: 'group', text: title }),
+      ...rows.filter((r) => r.total > 0).map((r) => el('div', { class: 'bar-row', title: `${labelOf(r)}: ${money(r.total)}` },
+        el('span', { class: 'bar-label', text: labelOf(r) }),
+        el('span', { class: 'bar-track' }, el('span', { class: 'bar', style: `width:${Math.max(2, (r.total / max) * 100)}%` })),
+        el('span', { class: 'bar-value', text: money(r.total) }))));
+  }
+  function groupSum(lines, keyOf) {
+    const m = new Map();
+    for (const l of lines) {
+      const k = keyOf(l);
+      const cur = m.get(k) || { key: k, total: 0, count: 0 };
+      cur.total += Number(l.line_total) || 0; cur.count++;
+      m.set(k, cur);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }
+  async function loadSpending() {
+    const body = $('spending-body');
+    const now = new Date();
+    const start = periodStart(spendPeriod, now);
+    const prevStart = new Date(start); prevStart.setMonth(prevStart.getMonth() - (spendPeriod === 'month' ? 1 : spendPeriod === '3m' ? 3 : 12));
+    const { data, error } = await sb.from('spending')
+      .select('purchased_at,retailer,category,item_name,line_total,receipt_id')
+      .eq('household_id', state.household.id).gte('purchased_at', prevStart.toISOString())
+      .order('purchased_at', { ascending: false }).limit(10000);
+    if (error) {
+      body.replaceChildren(el('p', { class: 'empty', text: state.online ? 'Couldn\'t load spending.' : 'Spending needs a connection.' }));
+      return;
+    }
+    const cur = data.filter((l) => new Date(l.purchased_at) >= start);
+    const prev = data.filter((l) => new Date(l.purchased_at) < start);
+    if (!cur.length && !prev.length) {
+      body.replaceChildren(el('div', { class: 'empty' },
+        el('p', { text: 'No receipts yet.' }),
+        el('p', { class: 'small', text: 'After a shop, send a photo of the receipt to Claude and say "add this receipt to the shopping list". Spending by shop, aisle and product appears here.' })));
+      return;
+    }
+    const total = cur.reduce((a, l) => a + (Number(l.line_total) || 0), 0);
+    const prevTotal = prev.reduce((a, l) => a + (Number(l.line_total) || 0), 0);
+    const receipts = new Set(cur.map((l) => l.receipt_id)).size;
+    const label = { month: 'This month', '3m': 'Last 3 months', year: 'Last 12 months' }[spendPeriod];
+    const prevLabel = { month: 'last month', '3m': 'the 3 months before', year: 'the 12 months before' }[spendPeriod];
+    const catEmoji = new Map(state.categories.map((c) => [c.name, c.emoji || '']));
+    const products = groupSum(cur, (l) => l.item_name.toLowerCase()).filter((r) => r.total > 0).slice(0, 10)
+      .map((r) => ({ ...r, name: cur.find((l) => l.item_name.toLowerCase() === r.key).item_name }));
+    body.replaceChildren(...[
+      el('div', { class: 'hero' },
+        el('div', { class: 'hero-label', text: label }),
+        el('div', { class: 'hero-number', text: money(total) }),
+        el('div', { class: 'hero-sub', text: `${receipts} receipt${receipts === 1 ? '' : 's'}` + (prevTotal ? ` · ${money(prevTotal)} ${prevLabel}` : '') })),
+      barList('By shop', groupSum(cur, (l) => l.retailer), (r) => r.key),
+      barList('By aisle', groupSum(cur, (l) => normCategory(l.category)), (r) => `${catEmoji.get(r.key) || ''} ${r.key}`.trim()),
+      barList('Top products', products, (r) => r.name),
+    ].filter(Boolean));
   }
 
   // ---------- toast ----------
