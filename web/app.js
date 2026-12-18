@@ -51,7 +51,8 @@
     if (moved) {
       const emoji = moved === 'Frozen' ? (hit ? hit.emoji : '🧊')
         : /\b(tinned|canned|tin of|can of)\b/.test(key) ? '🥫'
-        : (hit && (hit.category === 'Ingredients & Spices' || (hit.category === 'Fruits & Vegetables' && hit.emoji !== '🌿'))) ? hit.emoji : '🫙';
+        : (hit && hit.emoji === '🌿') ? 'img:icons/jar-herb.svg'
+        : (hit && (hit.category === 'Ingredients & Spices' || hit.category === 'Fruits & Vegetables')) ? hit.emoji : '🫙';
       hit = { w: '', emoji, category: moved };
     }
     catalogCache.set(key, hit);
